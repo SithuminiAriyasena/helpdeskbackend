@@ -11,12 +11,38 @@ exports.getTickets = async (req, res) => {
 
 exports.createTicket = async (req, res) => {
   const { title, description, priority, category, requestedBy } = req.body;
+  const status = 'Open';
   
   try {
     const [result] = await db.query(
       'INSERT INTO tickets (title, description, priority, category, requestedBy, status, date) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [title, description, priority, category, requestedBy, 'Open', new Date().toISOString().slice(0, 10)]
+      [title, description, priority, category, requestedBy, status, new Date().toISOString().slice(0, 10)]
     );
+
+    const webhookUrl = process.env.N8N_WEBHOOK_URL;
+    if (webhookUrl) {
+      try {
+        const webhookResponse = await fetch(webhookUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ticketId: `HD-${result.insertId}`,
+            title,
+            description,
+            priority,
+            status,
+          }),
+        });
+
+        if (!webhookResponse.ok) {
+          console.error(
+            `n8n webhook failed with status ${webhookResponse.status}: ${webhookResponse.statusText}`
+          );
+        }
+      } catch (webhookError) {
+        console.error('Failed to send n8n webhook:', webhookError);
+      }
+    }
 
     res.status(201).json({ message: 'Ticket created', ticketId: result.insertId });
   } catch (error) {
