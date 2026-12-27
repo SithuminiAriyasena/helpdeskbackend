@@ -65,6 +65,49 @@ app.use('/api/debug', debugRoutes);
 // Ensure direct route exists for replying to tickets (also available under /api/tickets/reply via router)
 app.post('/api/tickets/reply', authMiddleware, emailController.reply);
 
+// Trigger n8n automation workflow (e.g. from Home "Help desk automation" button)
+app.post('/api/automation/trigger', async (req, res) => {
+  const webhookUrl = process.env.N8N_WEBHOOK_URL;
+  if (!webhookUrl) {
+    return res.status(500).json({ message: 'N8N_WEBHOOK_URL is not configured on the server' });
+  }
+
+  const {
+    ticketId = 'HD-AUTOMATION',
+    title = 'Help desk automation triggered',
+    description = 'Triggered from HelpDesk Tracker Home page',
+    priority = 'Medium',
+    status = 'Open',
+  } = req.body || {};
+
+  try {
+    const webhookResponse = await fetch(webhookUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        event: 'helpdesk_automation_triggered',
+        ticketId,
+        title,
+        description,
+        priority,
+        status,
+        triggeredAt: new Date().toISOString(),
+      }),
+    });
+
+    if (!webhookResponse.ok) {
+      const errorText = await webhookResponse.text().catch(() => '');
+      console.error(`n8n webhook failed (${webhookResponse.status}): ${errorText}`);
+      return res.status(502).json({ message: `n8n webhook returned ${webhookResponse.status}` });
+    }
+
+    return res.json({ message: 'Automation workflow triggered' });
+  } catch (error) {
+    console.error('Failed to trigger n8n webhook:', error);
+    return res.status(502).json({ message: 'Failed to reach n8n webhook' });
+  }
+});
+
 // Health check
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
 
